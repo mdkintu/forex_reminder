@@ -1,6 +1,6 @@
 # FAIR (Forex Account Inactivity Reminder) — System State Summary
 
-**Last updated:** 2026-11-26 | **Git SHA:** `826f1e1` (on the server since 2026-11-26)
+**Last updated:** 2026-12-25 | **Git SHA:** `826f1e1` (on the server since 2026-11-26)
 
 ---
 
@@ -52,15 +52,20 @@ Already done: GFT "$10K Phase 2" syncs since 2026-11-24 (see "MT5 auto-sync"). I
 - [x] Website monitor set up 2026-11-24: `ea3c122` deployed, `/health/` returns `ok` (200, not cached) from the server and from outside, the 5-minute cron is in, and its first ping to the healthchecks.io check "FAIR website" was accepted. Telegram alert test the same day: a `/1` then a `/0` ping gave the down and up alerts.
 
 ### Prop-firm inactivity limits (for each account's "Inactivity days")
-| Firm / account | Limit |
-|---|---|
-| FundedNext CFD (challenge + funded) | 30 days, not extendable (help centre; no 90-day rule found) |
-| FundedNext Futures (challenge + funded) | 30 calendar days incl. weekends |
-| The5ers evaluation / Bootcamp | 30 days |
-| The5ers Pro (funded) | 60 days |
-| The5ers Futures evaluation | 14 days |
+All of these count **calendar days**: weekends and public holidays count as inactive days (checked 2026-12-25). FAIR counts the same way and must keep doing so. If it skipped weekends, it would still show about 8–10 days left on the day the firm closes a 30-day account.
 
-Only a trade resets the count; logging in does not. Re-check firm rules periodically.
+| Firm / account | Limit | Weekends & holidays |
+|---|---|---|
+| FundedNext CFD (challenge + funded) | 30 days, not extendable (help centre; no 90-day rule found) | Count: "30 consecutive calendar days", "weekends and holidays are also included" |
+| FundedNext Futures (challenge + funded) | 30 days (Futures Direct: 7) | Count: calendar days incl. weekends; the day ticks over at 4:01 PM CT |
+| Goat Funded Trader (evaluation + funded) | 30 days; a breached account isn't reinstated | "30 consecutive days", weekends and holidays not mentioned; the firm advises a trade every 29 days, so treat as calendar days |
+| The5ers evaluation / Bootcamp / Hyper Growth | 30 days | Count: "30 consecutive calendar days" without a new trade (holidays not named) |
+| The5ers Pro (funded) | 60 days | Not checked; assume calendar days |
+| The5ers Futures evaluation | 14 days | Not checked |
+
+Only opening a new trade resets the count; logging in or holding an open position does not. Third-party blogs (not checked) say some futures firms (Bulenox, Earn2Trade, Alpha Futures) count trading days only and Apex skips US market holidays; revisit this if an account at such a firm is added. Re-check firm rules periodically.
+
+Sources: [FundedNext CFD](https://help.fundednext.com/en/articles/8019664-is-there-an-inactivity-period-for-my-accounts-in-fundednext-cfd) · [FundedNext Futures](https://helpfutures.fundednext.com/en/articles/17228935-is-there-any-inactivity-period-in-fundednext-futures) · [The5ers](https://the5ers.com/faqs/what-is-the-inactivity-rule-account-feature/) · [Goat Funded Trader](https://help.goatfundedtrader.com/en/articles/10742197-is-there-any-inactivity-limit)
 
 ### Firm rules that affect the FAIR Sync EA (checked 2026-11-23)
 FAIR Sync never trades, so no trade is ever tagged as coming from an EA. What a broker can see is the extra investor login and its IP, so run it on the trader's own computer or network, never a VPS.
