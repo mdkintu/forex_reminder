@@ -28,17 +28,24 @@
 //| HeartbeatMinutes. Trades placed from your phone or another PC    |
 //| are picked up too: the terminal reads the account's history from |
 //| the broker's server.                                             |
+//|                                                                  |
+//| SendFromFile (off by default): MT5 can forget the WebRequest     |
+//| permission when it closes. With this on, the EA makes no web     |
+//| request: it saves each check-in to MQL5/Files/FAIR_Sync/ and     |
+//| fair_sync_sender.py, run on the same computer, sends it.         |
 //+------------------------------------------------------------------+
 #property copyright   "FAIR"
-#property version     "1.00"
+#property version     "1.10"
 #property description "Reports the latest trade open time to FAIR. Never trades."
 
 input string FairUrl          = "__FAIR_URL__"; // FAIR sync URL (from your FAIR profile)
 input string SyncKey          = "__FAIR_KEY__"; // Your FAIR MT5 sync key (keep it private)
 input int    HeartbeatMinutes = 15;             // Check in with FAIR at least this often
 input int    LookbackDays     = 400;            // How far back to look for the last trade
+input bool   SendFromFile     = false;          // Save check-ins to a file for fair_sync_sender.py; no WebRequest
 
-#define EA_VERSION "1.0"
+#define EA_VERSION "1.1"
+#define CHECKIN_FILE "FAIR_Sync\\checkin.json"
 
 ulong    g_reported_deal = 0;    // newest open deal FAIR has acknowledged
 datetime g_last_report   = 0;    // local time of the last report attempt that got an answer
@@ -46,8 +53,8 @@ datetime g_last_report   = 0;    // local time of the last report attempt that g
 //+------------------------------------------------------------------+
 int OnInit()
   {
-   if(StringFind(FairUrl, "__FAIR") >= 0 || StringFind(SyncKey, "__FAIR") >= 0 ||
-      StringLen(FairUrl) == 0 || StringLen(SyncKey) == 0)
+   if(!SendFromFile && (StringFind(FairUrl, "__FAIR") >= 0 || StringFind(SyncKey, "__FAIR") >= 0 ||
+      StringLen(FairUrl) == 0 || StringLen(SyncKey) == 0))
      {
       Print("FAIR: FairUrl / SyncKey are not set. Download the EA again from your FAIR ",
             "profile page (it comes pre-filled), or paste them into the EA inputs.");
@@ -144,6 +151,56 @@ string SiteRoot(string url)
   }
 
 //+------------------------------------------------------------------+
+//| The check-in FAIR expects (trades/api.py).                        |
+//+------------------------------------------------------------------+
+string CheckIn(ulong deal, datetime deal_time)
+  {
+   string open_utc = "null";
+   if(deal > 0)
+      open_utc = IntegerToString((long)deal_time - ServerOffsetSeconds());
+   return("{\"login\":" + IntegerToString(AccountInfoInteger(ACCOUNT_LOGIN)) +
+          ",\"server\":\"" + JsonEscape(AccountInfoString(ACCOUNT_SERVER)) + "\"" +
+          ",\"last_open_utc\":" + open_utc +
+          ",\"deal\":" + IntegerToString((long)deal) +
+          ",\"ea\":\"" + EA_VERSION + "\"}");
+  }
+
+//+------------------------------------------------------------------+
+//| SendFromFile: save the check-in, every minute and on every deal.  |
+//| The file's age tells the sender whether MT5 is still running, so  |
+//| nothing is written while the terminal is offline.                 |
+//+------------------------------------------------------------------+
+void SaveCheckIn(ulong deal, datetime deal_time)
+  {
+   if(!TerminalInfoInteger(TERMINAL_CONNECTED) || AccountInfoInteger(ACCOUNT_LOGIN) == 0)
+     {
+      Comment("FAIR Sync: MT5 is not connected");
+      return;
+     }
+   string tmp = CHECKIN_FILE + ".tmp";
+   int h = FileOpen(tmp, FILE_WRITE | FILE_BIN);
+   if(h != INVALID_HANDLE)
+     {
+      uchar data[];
+      int len = StringToCharArray(CheckIn(deal, deal_time), data, 0, WHOLE_ARRAY, CP_UTF8) - 1;
+      bool ok = FileWriteArray(h, data, 0, len) == (uint)len;
+      FileClose(h);
+      if(ok && FileMove(tmp, 0, CHECKIN_FILE, FILE_REWRITE))   // the sender never reads half a file
+        {
+         if(deal != g_reported_deal || g_last_report == 0)
+            Print("FAIR: check-in saved for the sender, newest open deal ", deal);
+         g_reported_deal = deal;
+         g_last_report = TimeLocal();
+         Comment("FAIR Sync: check-in saved ", TimeToString(TimeLocal(), TIME_DATE | TIME_MINUTES),
+                 " (sent by fair_sync_sender.py)");
+         return;
+        }
+     }
+   Print("FAIR: could not save the check-in (error ", GetLastError(), "). Retrying in a minute.");
+   Comment("FAIR Sync: could not save the check-in (see the Experts tab)");
+  }
+
+//+------------------------------------------------------------------+
 //| Send the latest open time when it changed, on start (force) or    |
 //| when the heartbeat is due.                                        |
 //+------------------------------------------------------------------+
@@ -151,19 +208,16 @@ void Report(bool force)
   {
    datetime deal_time;
    ulong deal = LatestOpenDeal(deal_time);
+   if(SendFromFile)
+     {
+      SaveCheckIn(deal, deal_time);
+      return;
+     }
    bool heartbeat_due = (long)(TimeLocal() - g_last_report) >= (long)HeartbeatMinutes * 60;
    if(!force && deal == g_reported_deal && !heartbeat_due)
       return;
 
-   string open_utc = "null";
-   if(deal > 0)
-      open_utc = IntegerToString((long)deal_time - ServerOffsetSeconds());
-
-   string body = "{\"login\":" + IntegerToString(AccountInfoInteger(ACCOUNT_LOGIN)) +
-                 ",\"server\":\"" + JsonEscape(AccountInfoString(ACCOUNT_SERVER)) + "\"" +
-                 ",\"last_open_utc\":" + open_utc +
-                 ",\"deal\":" + IntegerToString((long)deal) +
-                 ",\"ea\":\"" + EA_VERSION + "\"}";
+   string body = CheckIn(deal, deal_time);
 
    char data[];
    char reply[];
